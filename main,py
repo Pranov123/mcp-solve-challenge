@@ -1,6 +1,4 @@
 import hashlib
-import time
-import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -58,14 +56,10 @@ async def _handle_rpc(body: dict, request: Request):
     msg_id = body.get("id")
     params = body.get("params") or {}
 
-    # Notifications (no "id") never get a JSON-RPC response — just 202.
     is_notification = "id" not in body
 
     if method == "initialize":
         result = {
-            # Echo back whatever protocol version the client asked for so
-            # we don't accidentally reject a compatible client over a
-            # version string mismatch.
             "protocolVersion": params.get("protocolVersion", "2025-06-18"),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "solve-challenge-server", "version": "1.0.0"},
@@ -73,7 +67,7 @@ async def _handle_rpc(body: dict, request: Request):
         return _jsonrpc_result(msg_id, result)
 
     if method == "notifications/initialized":
-        return None  # no response body, handled as 202 below
+        return None
 
     if method == "tools/list":
         return _jsonrpc_result(msg_id, {"tools": [TOOL_DEF]})
@@ -83,7 +77,6 @@ async def _handle_rpc(body: dict, request: Request):
         if name != TOOL_NAME:
             return _jsonrpc_error(msg_id, -32602, f"Unknown tool: {name}")
 
-        # The challenge MUST come from the HTTP header, not the JSON body.
         challenge = request.headers.get("X-Exam-Challenge")
         if not challenge:
             return _jsonrpc_error(
@@ -118,7 +111,6 @@ async def mcp_endpoint(request: Request):
             content=_jsonrpc_error(None, -32700, "Parse error"),
         )
 
-    # Support both a single JSON-RPC message and a batch array, just in case.
     if isinstance(body, list):
         responses = []
         for msg in body:
@@ -131,6 +123,5 @@ async def mcp_endpoint(request: Request):
 
     resp = await _handle_rpc(body, request)
     if resp is None:
-        # Pure notification — no JSON-RPC response body, per spec.
         return Response(status_code=202)
     return JSONResponse(content=resp)
